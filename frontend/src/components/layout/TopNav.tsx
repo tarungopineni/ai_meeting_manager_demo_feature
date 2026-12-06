@@ -79,13 +79,13 @@ export function TopNav({ title, subtitle, onOpenMobileMenu }: TopNavProps) {
 
   // 3. Coordinator Alerts
   const { data: meetings = [] } = useQuery({
-    queryKey: ['meetingsAlerts'],
+    queryKey: ['meetings'],
     queryFn: meetingsService.getAll,
     enabled: !!user && user.role === 'coordinator',
   })
 
   const { data: coordinatorTasks = [] } = useQuery({
-    queryKey: ['coordinatorTasks'],
+    queryKey: ['staffTasks'],
     queryFn: tasksService.getStaffTasks,
     enabled: !!user && user.role === 'coordinator',
   })

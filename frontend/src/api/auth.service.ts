@@ -12,6 +12,7 @@ export const authService = {
       '/auth/token',
       params,
       {
+        timeout: 120_000,
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
@@ -23,7 +24,9 @@ export const authService = {
 
   startDemo: async (initialRole: Role = 'manager'): Promise<LoginResponse> => {
     const res = await api.post<LoginResponse>(
-      `/auth/demo?initial_role=${initialRole}`
+      `/auth/demo?initial_role=${initialRole}`,
+      undefined,
+      { timeout: 120_000 },
     )
     return res.data
   },

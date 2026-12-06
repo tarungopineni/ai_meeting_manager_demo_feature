@@ -388,3 +388,42 @@ The backend implementation covers:
 - Production deployment
 
 The project demonstrates the complete flow from **AI-powered meeting processing to structured employee task management** in a deployable full-stack application.
+
+### Startup and database provisioning
+
+The API exposes public GET /health for process liveness and GET /ready for a
+database round trip. With the default AUTO_CREATE_SCHEMA=true, the startup
+lifespan creates missing tables and logs how long that check takes. API import
+does not connect to the database or load the transcription and summary SDKs.
+
+For an existing, verified deployment, set AUTO_CREATE_SCHEMA=false to avoid
+checking the schema on every process start. Verify the tables and columns
+against backend/models.py, including both task verification flags and the
+demo isolation columns, before changing this setting. Re-enable the default
+if you still rely on automatic table creation.
+
+To bootstrap an empty database explicitly, configure POSTGRES_URL for that
+database and run:
+
+```bash
+python -c "from backend.models import Base; from backend.database import engine; Base.metadata.create_all(bind=engine)"
+```
+
+The committed Alembic history assumes pre-existing tables. It cannot provision
+an empty database. Run it only from a verified revision on an existing schema.
+Do not stamp or upgrade an unversioned database without comparing its schema
+against the revisions first.
+
+For psycopg2, each process retains up to three pooled connections with up to
+two additional concurrent connections, a ten-second checkout timeout, a
+five-second connection timeout, and a pre-ping for reused connections. Keep
+the total connection budget in mind when choosing a worker count.
+
+Start the backend from the repository root with:
+
+```bash
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+
+Keep the existing VITE_BACKEND_URL build setting on Vercel. The login page
+requests /health in the background when opened. There is no periodic traffic.

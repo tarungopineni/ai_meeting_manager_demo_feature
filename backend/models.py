@@ -1,7 +1,4 @@
-try:
-    from .database import Base
-except (ImportError, ValueError):
-    from database import Base
+from .database import Base
 from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime
 from datetime import datetime
 

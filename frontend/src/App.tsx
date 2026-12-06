@@ -1,23 +1,36 @@
+import { useMemo } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import AppRoutes from './routes'
 import { ClickSpark } from '@/components/ui/ClickSpark'
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      refetchOnWindowFocus: false,
-      retry: 1,
-      staleTime: 5000,
-    },
-  },
-})
+import { useAuthStore } from '@/store/authStore'
+
+let nextCacheId = 0
 
 export default function App() {
+  const token = useAuthStore((state) => state.token)
+  // Remount query observers with a fresh cache on sign-in, sign-out, and role changes.
+  const { cacheId, queryClient } = useMemo(() => ({
+    cacheId: nextCacheId++,
+    queryClient: new QueryClient({
+      defaultOptions: {
+        queries: {
+          refetchOnWindowFocus: false,
+          retry: (count, error) => {
+            const status = (error as { response?: { status?: number } } | null)?.response?.status
+            return count < 1 && (status === undefined || status >= 500)
+          },
+          staleTime: 5000,
+        },
+      },
+    }),
+  }), [token])
+
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+    <BrowserRouter>
+      <QueryClientProvider key={cacheId} client={queryClient}>
         <ClickSpark
           sparkColor="#6366f1"
           sparkSize={10}
@@ -38,7 +51,7 @@ export default function App() {
             },
           }}
         />
-      </BrowserRouter>
-    </QueryClientProvider>
+      </QueryClientProvider>
+    </BrowserRouter>
   )
 }

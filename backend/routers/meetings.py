@@ -1,32 +1,18 @@
 from fastapi import HTTPException,UploadFile, File, Form
 from starlette import status
 from typing_extensions import Annotated
-import whisper
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-try:
-    from ..database import SessionLocal, get_db
-    from ..models import *
-    from .auth import get_current_user
-    from .tasks import TaskRequest, create_task_db
-except Exception:
-    try:
-        from backend.database import SessionLocal, get_db
-        from backend.models import *
-        from backend.routers.auth import get_current_user
-        from backend.routers.tasks import TaskRequest, create_task_db
-    except Exception:
-        from database import SessionLocal, get_db
-        from models import *
-        from auth import get_current_user
-        from tasks import TaskRequest, create_task_db
+from ..database import SessionLocal, get_db
+from ..models import *
+from .auth import get_current_user
+from .tasks import TaskRequest, create_task_db
 from datetime import datetime
 import json
-from openai import OpenAI
 from dotenv import load_dotenv
 import os
 import shutil
-from temp import *
+from .temp import *
 
 # =====================================================================================================================
     # openrouter
@@ -40,6 +26,8 @@ def transcribe_audio(audio_path: str) -> str:
     """
     global model
     if model is None:
+        import whisper
+
         print("\nLoading Whisper model...")
         try:
             model = whisper.load_model("medium")
@@ -69,6 +57,8 @@ def generate_summary(transcript: str,meeting_datetime: str,team_members: dict) -
     """
     Generate meeting summary using OpenRouter GPT-OSS-120B.
     """
+
+    from openai import OpenAI
 
     client = OpenAI(
         api_key=os.getenv("OPENROUTER_API_KEY"),
@@ -293,10 +283,9 @@ router = APIRouter(
 db_dependency = Annotated[Session, Depends(get_db)]
 user_dependency = Annotated[dict,Depends(get_current_user)]
 UPLOAD_DIR = "uploads"
-os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 @router.post("/create")
-async def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(...),audio_file:UploadFile = File(...)):
+def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(...),audio_file:UploadFile = File(...)):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail = "user not authenticated")
     if user["role"] != "coordinator":
@@ -311,13 +300,7 @@ async def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(
     else:
         user_query = user_query.filter(Users.is_demo == False)
 
-    team_members = [
-        {
-            "id": u.id,
-            "name": u.name
-        }
-        for u in user_query.all()
-    ]
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
     file_path = os.path.join(
         UPLOAD_DIR,
         audio_file.filename
@@ -328,7 +311,6 @@ async def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(
 
     # transcript = transcribe_audio(file_path)
     transcript = example_transcript
-    # content = generate_summary(transcript,datetime.now().isoformat(),team_members)
     try:
         data = json.loads(content)
     except json.JSONDecodeError:
@@ -346,19 +328,19 @@ async def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(
             demo_session_id=demo_session_id
         )
         db.add(meeting)
+        participant_ids = {
+            task[field]
+            for task in data["tasks"]
+            for field in ("manager_id", "assignee_id")
+        }
+        eligible_ids = {
+            user_id
+            for (user_id,) in user_query.with_entities(Users.id)
+            .filter(Users.id.in_(participant_ids))
+            .all()
+        } if participant_ids else set()
         for task in data["tasks"]:
-            mgr_q = db.query(Users).filter(Users.id == task["manager_id"])
-            ass_q = db.query(Users).filter(Users.id == task["assignee_id"])
-            if is_demo:
-                mgr_q = mgr_q.filter(Users.is_demo == True, Users.demo_session_id == demo_session_id)
-                ass_q = ass_q.filter(Users.is_demo == True, Users.demo_session_id == demo_session_id)
-            else:
-                mgr_q = mgr_q.filter(Users.is_demo == False)
-                ass_q = ass_q.filter(Users.is_demo == False)
-
-            manager = mgr_q.first()
-            assignee = ass_q.first()
-            if not manager or not assignee:
+            if task["manager_id"] not in eligible_ids or task["assignee_id"] not in eligible_ids:
                 continue
             create_task_db(
                 TaskRequest(
@@ -375,10 +357,10 @@ async def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(
                 ),
                 db,
                 is_demo=is_demo,
-                demo_session_id=demo_session_id
+                demo_session_id=demo_session_id,
+                commit=False,
             )
         db.commit()
-        db.refresh(meeting)
 
         # return meeting
         return {"message": "Meeting summary and tasks created successfully."}
@@ -390,7 +372,7 @@ async def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(
         )
 
 @router.get("/get_meetings", status_code=status.HTTP_200_OK)
-async def get_all_meetings(user: user_dependency, db: db_dependency):
+def get_all_meetings(user: user_dependency, db: db_dependency):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="user not authenticated")
     if user["role"] != "coordinator":

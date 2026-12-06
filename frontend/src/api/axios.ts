@@ -20,8 +20,24 @@ const getBackendUrl = (): string => {
   return 'https://ai-meeting-manager.onrender.com'
 }
 
+const backendUrl = getBackendUrl()
+let warmupInFlight: Promise<void> | undefined
+
+export function warmUpBackend(): void {
+  if (warmupInFlight) return
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 120_000)
+  warmupInFlight = fetch(`${backendUrl}/health`, {
+    cache: 'no-store',
+    signal: controller.signal,
+  }).then(() => undefined, () => undefined).finally(() => {
+    window.clearTimeout(timeout)
+    warmupInFlight = undefined
+  })
+}
+
 const api = axios.create({
-  baseURL: getBackendUrl(),
+  baseURL: backendUrl,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -36,13 +52,15 @@ api.interceptors.request.use((config) => {
   }
 
   return config
-})
+}, undefined, { synchronous: true })
 
 // Handle 401 globally — logout and redirect
 api.interceptors.response.use(
   (res) => res,
   (error) => {
-    if (error.response?.status === 401) {
+    const token = useAuthStore.getState().token
+    if (error.response?.status === 401 && token &&
+        error.config?.headers?.get('Authorization') === `Bearer ${token}`) {
       useAuthStore.getState().logout()
       window.location.href = '/login'
     }

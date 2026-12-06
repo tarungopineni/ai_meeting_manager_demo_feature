@@ -1,9 +1,7 @@
 import os
 from datetime import datetime
 
-import whisper
 from dotenv import load_dotenv
-from openai import OpenAI
 
 try:
     from backend.main import app
@@ -19,6 +17,8 @@ def transcribe_audio(audio_path: str, whisper_model: str = "medium") -> str:
     """
 
     print("\nLoading Whisper model...")
+
+    import whisper
 
     model = whisper.load_model(whisper_model)
 
@@ -44,6 +44,8 @@ def generate_summary(transcript: str) -> str:
     """
     Generate meeting summary using OpenRouter GPT-OSS-120B.
     """
+
+    from openai import OpenAI
 
     client = OpenAI(
         api_key=os.getenv("OPENROUTER_API_KEY"),

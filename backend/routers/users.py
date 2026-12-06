@@ -1,17 +1,7 @@
 from fastapi import APIRouter
-try:
-    from ..database import SessionLocal, get_db
-    from ..models import *
-    from .auth import get_current_user
-except Exception:
-    try:
-        from backend.database import SessionLocal, get_db
-        from backend.models import *
-        from backend.routers.auth import get_current_user
-    except Exception:
-        from database import SessionLocal, get_db
-        from models import *
-        from auth import get_current_user
+from ..database import SessionLocal, get_db
+from ..models import *
+from .auth import get_current_user
 from passlib.context import CryptContext
 from typing import Annotated, Optional
 from sqlalchemy.orm import Session
@@ -66,7 +56,7 @@ class UpdateCredentialsRequest(BaseModel):
     status_code=status.HTTP_201_CREATED,
     response_model=UserResponse
 )
-async def create_user(user: user_dependency,db: db_dependency,user_req: UserRequest):
+def create_user(user: user_dependency,db: db_dependency,user_req: UserRequest):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="user not authenticated")
     if user["role"] != "coordinator":
@@ -121,7 +111,7 @@ async def create_user(user: user_dependency,db: db_dependency,user_req: UserRequ
     status_code=status.HTTP_201_CREATED,
     response_model=UserResponse
 )
-async def create_user_example(db: db_dependency,user_req: UserRequest):
+def create_user_example(db: db_dependency,user_req: UserRequest):
     if db.query(Users).filter(Users.username == user_req.username).first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail="username already exists")
     if db.query(Users).filter(Users.email == user_req.email).first():
@@ -158,7 +148,7 @@ async def create_user_example(db: db_dependency,user_req: UserRequest):
     return new_user
 
 @router.get("/get_users",status_code=status.HTTP_200_OK,response_model=list[UserResponse])
-async def get_all_users(db: db_dependency,user:user_dependency):
+def get_all_users(db: db_dependency,user:user_dependency):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail = "user not authenticated")
     if user["role"] != "coordinator":
@@ -171,7 +161,7 @@ async def get_all_users(db: db_dependency,user:user_dependency):
     return query.all()
 
 @router.get("/get_user/{user_id}",status_code=status.HTTP_200_OK,response_model=UserResponse)
-async def get_user_by_id(db:db_dependency,user_id:int,user:user_dependency):
+def get_user_by_id(db:db_dependency,user_id:int,user:user_dependency):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail = "user not authenticated")
     if user["role"] != "coordinator":
@@ -187,7 +177,7 @@ async def get_user_by_id(db:db_dependency,user_id:int,user:user_dependency):
     return model
 
 @router.put("/update_user/{user_id}",status_code=status.HTTP_204_NO_CONTENT)
-async def update_user(user:user_dependency,db:db_dependency,req:UpdateUserRequest,user_id:int):
+def update_user(user:user_dependency,db:db_dependency,req:UpdateUserRequest,user_id:int):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail = "user not authenticated")
     if user["role"] != "coordinator":
@@ -240,7 +230,7 @@ async def update_user(user:user_dependency,db:db_dependency,req:UpdateUserReques
     db.commit()
 
 @router.put("/update_user_manager/{user_id}",status_code=status.HTTP_204_NO_CONTENT)
-async def update_user_manager(user:user_dependency,db:db_dependency,manager_id: int,user_id:int):
+def update_user_manager(user:user_dependency,db:db_dependency,manager_id: int,user_id:int):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail = "user not authenticated")
     if user["role"] != "coordinator":
@@ -272,7 +262,7 @@ async def update_user_manager(user:user_dependency,db:db_dependency,manager_id: 
     db.commit()
 
 @router.delete("/delete_user/{user_id}",status_code=status.HTTP_204_NO_CONTENT)
-async def delete_user(user:user_dependency,db:db_dependency,user_id:int):
+def delete_user(user:user_dependency,db:db_dependency,user_id:int):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail = "user not authenticated")
     if user["role"] != "coordinator":
@@ -304,7 +294,7 @@ async def delete_user(user:user_dependency,db:db_dependency,user_id:int):
     db.commit()
 
 @router.get("/get_team",status_code=status.HTTP_200_OK,response_model=list[UserResponse])
-async def get_team(user:user_dependency,db:db_dependency):
+def get_team(user:user_dependency,db:db_dependency):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail = "user not authenticated")
     if user["role"] != "manager":
@@ -317,7 +307,7 @@ async def get_team(user:user_dependency,db:db_dependency):
     return query.all()
 
 @router.put("/update_credentials/{user_id}",status_code=status.HTTP_204_NO_CONTENT)
-async def update_credentials(user: user_dependency,db: db_dependency,user_id: int,req: UpdateCredentialsRequest):
+def update_credentials(user: user_dependency,db: db_dependency,user_id: int,req: UpdateCredentialsRequest):
     if user["role"] != "coordinator":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="user not authorized")
     query = db.query(Users).filter(Users.id == user_id)

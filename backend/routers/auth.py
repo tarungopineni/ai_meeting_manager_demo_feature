@@ -1,16 +1,8 @@
 import os
 import secrets
 from fastapi import APIRouter
-try:
-    from ..database import SessionLocal, get_db
-    from ..models import Users, Tasks, Meetings
-except Exception:
-    try:
-        from backend.database import SessionLocal, get_db
-        from backend.models import Users, Tasks, Meetings
-    except Exception:
-        from database import SessionLocal, get_db
-        from models import Users, Tasks, Meetings
+from ..database import SessionLocal, get_db
+from ..models import Users, Tasks, Meetings
 from passlib.context import CryptContext
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from typing import Annotated, Optional
@@ -36,7 +28,7 @@ bcrypt_context = CryptContext(schemes=['bcrypt'], deprecated='auto')
 class SwitchRoleRequest(BaseModel):
     role: str
 
-async def create_access_token(
+def create_access_token(
     username: str,
     user_id: int,
     role: str,
@@ -59,7 +51,7 @@ async def create_access_token(
         algorithm=ALGORITHM
     )
 
-async def authenticate(username: str, password: str, db: Session):
+def authenticate(username: str, password: str, db: Session):
     model = db.query(Users).filter(Users.username.ilike(username)).first()
     if model is None:
         return None
@@ -71,7 +63,7 @@ async def authenticate(username: str, password: str, db: Session):
         return None
     return model
 
-async def get_current_user(
+def get_current_user(
     token: Annotated[str, Depends(oauth2_bearer)],
     db: Session = Depends(get_db)
 ):
@@ -107,16 +99,18 @@ user_dependency = Annotated[dict, Depends(get_current_user)]
 def cleanup_expired_demo_sessions(db: Session, max_age_hours: int = 2):
     try:
         cutoff = datetime.utcnow() - timedelta(hours=max_age_hours)
-        expired_users = db.query(Users).filter(
-            Users.is_demo == True,
-            Users.demo_session_created_at != None,
-            Users.demo_session_created_at < cutoff
-        ).all()
-        
-        if not expired_users:
-            return
-            
-        session_ids = list(set([u.demo_session_id for u in expired_users if u.demo_session_id]))
+        session_ids = [
+            session_id
+            for (session_id,) in db.query(Users.demo_session_id)
+            .filter(
+                Users.is_demo.is_(True),
+                Users.demo_session_id.is_not(None),
+                Users.demo_session_id != "",
+                Users.demo_session_created_at < cutoff,
+            )
+            .distinct()
+            .all()
+        ]
         if session_ids:
             db.query(Tasks).filter(Tasks.is_demo == True, Tasks.demo_session_id.in_(session_ids)).delete(synchronize_session=False)
             db.query(Meetings).filter(Meetings.is_demo == True, Meetings.demo_session_id.in_(session_ids)).delete(synchronize_session=False)
@@ -127,14 +121,14 @@ def cleanup_expired_demo_sessions(db: Session, max_age_hours: int = 2):
         print(f"Error cleaning up expired demo sessions: {e}")
 
 @router.post("/token", status_code=status.HTTP_200_OK)
-async def login(db: db_dependency, form_data: Annotated[OAuth2PasswordRequestForm, Depends()]):
-    user = await authenticate(form_data.username, form_data.password, db)
+def login(db: db_dependency, form_data: Annotated[OAuth2PasswordRequestForm, Depends()]):
+    user = authenticate(form_data.username, form_data.password, db)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate"
         )
-    token = await create_access_token(
+    token = create_access_token(
         user.username,
         user.id,
         user.role,
@@ -148,7 +142,7 @@ async def login(db: db_dependency, form_data: Annotated[OAuth2PasswordRequestFor
     }
 
 @router.post("/demo", status_code=status.HTTP_200_OK)
-async def start_demo(db: db_dependency, initial_role: Optional[str] = "manager"):
+def start_demo(db: db_dependency, initial_role: Optional[str] = "manager"):
     # 1. Clean up expired demo sessions lazily
     cleanup_expired_demo_sessions(db)
 
@@ -263,8 +257,7 @@ async def start_demo(db: db_dependency, initial_role: Optional[str] = "manager")
             demo_session_id=session_id
         ),
     ]
-    for t in tasks:
-        db.add(t)
+    db.add_all(tasks)
 
     # 5. Create realistic demo meetings
     meetings = [
@@ -285,10 +278,7 @@ async def start_demo(db: db_dependency, initial_role: Optional[str] = "manager")
             demo_session_id=session_id
         )
     ]
-    for m in meetings:
-        db.add(m)
-
-    db.commit()
+    db.add_all(meetings)
 
     # 6. Authenticate requested initial role (default to manager)
     active_user = manager_user
@@ -297,10 +287,12 @@ async def start_demo(db: db_dependency, initial_role: Optional[str] = "manager")
     elif initial_role == "employee":
         active_user = emp_user
 
-    token = await create_access_token(
-        active_user.username,
-        active_user.id,
-        active_user.role,
+    username, user_id, role = active_user.username, active_user.id, active_user.role
+    db.commit()
+    token = create_access_token(
+        username,
+        user_id,
+        role,
         timedelta(minutes=120),
         is_demo=True,
         demo_session_id=session_id
@@ -312,7 +304,7 @@ async def start_demo(db: db_dependency, initial_role: Optional[str] = "manager")
     }
 
 @router.post("/demo/switch-role", status_code=status.HTTP_200_OK)
-async def switch_demo_role(
+def switch_demo_role(
     req: SwitchRoleRequest,
     user: user_dependency,
     db: db_dependency
@@ -343,7 +335,7 @@ async def switch_demo_role(
             detail="Target demo user not found in this session"
         )
 
-    token = await create_access_token(
+    token = create_access_token(
         target_user.username,
         target_user.id,
         target_user.role,

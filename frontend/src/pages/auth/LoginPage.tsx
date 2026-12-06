@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Lock, User, Sparkles } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
+import { warmUpBackend } from '@/api/axios'
 import { authService } from '@/api/auth.service'
 import { useAuthStore } from '@/store/authStore'
 import { getRoleDashboard } from '@/utils'
@@ -25,6 +26,8 @@ export default function LoginPage() {
   const { setToken } = useAuthStore()
   const navigate = useNavigate()
 
+  useEffect(warmUpBackend, [])
+
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: { username: '', password: '', remember: false },
@@ -38,7 +41,7 @@ export default function LoginPage() {
       toast.success('Welcome back!')
       navigate(getRoleDashboard(user?.role ?? ''))
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? 'Invalid credentials'
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? 'Unable to reach the server. It may be starting up. Please try again.'
       toast.error(msg)
     }
   }
@@ -54,7 +57,7 @@ export default function LoginPage() {
       navigate(getRoleDashboard(user?.role ?? 'manager'))
     } catch (err: unknown) {
       useAuthStore.getState().logout()
-      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? 'Failed to initialize demo session. Please try again.'
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? 'Unable to start the demo. The server may be starting up. Please try again.'
       toast.error(msg)
     } finally {
       setIsDemoLoading(false)
