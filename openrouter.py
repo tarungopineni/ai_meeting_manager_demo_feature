@@ -1,3 +1,5 @@
+from backend.ai_dependencies import openai_client, whisper_module
+
 import json
 from dotenv import load_dotenv
 import os
@@ -80,12 +82,7 @@ def generate_summary(transcript: str,meeting_datetime: str,team_members: dict) -
     Generate meeting summary using OpenRouter GPT-OSS-120B.
     """
 
-    from openai import OpenAI
-
-    client = OpenAI(
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        base_url="https://openrouter.ai/api/v1"
-    )
+    client = openai_client()
 
     prompt = f"""
 You are an expert project manager and meeting analyst.

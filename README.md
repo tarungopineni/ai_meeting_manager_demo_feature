@@ -391,6 +391,60 @@ The project demonstrates the complete flow from **AI-powered meeting processing 
 
 ### Startup and database provisioning
 
+#### Dependency modes
+
+The default API deployment installs only core dependencies:
+
+```bash
+python -m pip install -r requirements.txt
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+
+Meeting uploads that omit the multipart field `use_ai` keep using the existing
+fixture. Demo uploads also retain their fixture flow. A real coordinator can
+request live transcription and summarization by including `use_ai=true`.
+Live requests return an error if dependencies or configuration are missing.
+They never fall back to fixture data. Demo sessions cannot request live AI.
+
+For live processing on Linux, use CPython 3.11 on x86-64 with glibc 2.28 or
+newer. Install Linux FFmpeg and ensure `ffmpeg -version` works on PATH. Then
+install the complete dependency set in an isolated environment:
+
+```bash
+python -m pip install -r requirements-ai.txt
+python -m pip check
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+
+Configure `OPENROUTER_API_KEY` for summaries. The first transcription needs
+access to download the Whisper checkpoint unless it is already cached. The
+existing medium and small models require more memory than Render Free offers.
+Use the live mode on a machine sized for those models.
+
+The default Docker build and the optional AI build are:
+
+```bash
+docker build -t meeting-manager-core .
+docker build --platform linux/amd64 --target ai -t meeting-manager-ai .
+```
+
+The AI target installs Linux FFmpeg. Render Native Python should use
+`python -m pip install -r requirements.txt` as its build command and
+`uvicorn backend.main:app --host 0.0.0.0 --port $PORT` as its start command.
+For Render Docker use the root Dockerfile, root build context, and default
+target and command. The default Dockerfile binds port 8000. Keep the existing
+database and JWT environment settings and Vercel API URL.
+
+To roll back, redeploy the preceding revision and restore the prior build or
+start command if changed in the dashboard. The split has no database migration
+and does not require rolling back database data.
+
+For tests, install `requirements-test.txt` into a separate environment and
+run `python -m pytest backend/tests` with a disposable SQLite POSTGRES_URL
+and test SECRET_KEY. The demo tests use a relative test_demo.db; launch tests
+from a temporary directory with the repository on PYTHONPATH and pass the
+absolute test path to pytest if preserving a local test_demo.db.
+
 The API exposes public GET /health for process liveness and GET /ready for a
 database round trip. With the default AUTO_CREATE_SCHEMA=true, the startup
 lifespan creates missing tables and logs how long that check takes. API import

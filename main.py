@@ -1,3 +1,5 @@
+from backend.ai_dependencies import openai_client, whisper_module
+
 import os
 from datetime import datetime
 
@@ -18,7 +20,7 @@ def transcribe_audio(audio_path: str, whisper_model: str = "medium") -> str:
 
     print("\nLoading Whisper model...")
 
-    import whisper
+    whisper = whisper_module()
 
     model = whisper.load_model(whisper_model)
 
@@ -45,12 +47,7 @@ def generate_summary(transcript: str) -> str:
     Generate meeting summary using OpenRouter GPT-OSS-120B.
     """
 
-    from openai import OpenAI
-
-    client = OpenAI(
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        base_url="https://openrouter.ai/api/v1"
-    )
+    client = openai_client()
 
     prompt = f"""
 You are an expert meeting analyst and project manager.

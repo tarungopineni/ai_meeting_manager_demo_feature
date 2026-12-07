@@ -3,12 +3,15 @@ from starlette import status
 from typing_extensions import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from ..database import SessionLocal, get_db
+from ..ai_dependencies import AIUnavailable, openai_client, whisper_module
+from ..database import get_db
 from ..models import *
 from .auth import get_current_user
 from .tasks import TaskRequest, create_task_db
 from datetime import datetime
 import json
+import logging
+from threading import Lock
 from dotenv import load_dotenv
 import os
 import shutil
@@ -19,22 +22,22 @@ from .temp import *
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
 model = None
+model_lock = Lock()
 def transcribe_audio(audio_path: str) -> str:
     """
     Convert audio to English text using Whisper.
     """
     global model
-    if model is None:
-        import whisper
-
-        print("\nLoading Whisper model...")
-        try:
-            model = whisper.load_model("medium")
-        except Exception as e:
-            print(f"Failed to load Whisper 'medium' model: {e}. Falling back to 'small'.")
-            model = whisper.load_model("small")
-
+    with model_lock:
+        if model is None:
+            whisper = whisper_module()
+            try:
+                model = whisper.load_model("medium")
+            except Exception:
+                logger.warning("Could not load Whisper medium; trying small", exc_info=True)
+                model = whisper.load_model("small")
 
     start_time = datetime.now()
 
@@ -53,17 +56,12 @@ def transcribe_audio(audio_path: str) -> str:
 
     return result["text"]
 
-def generate_summary(transcript: str,meeting_datetime: str,team_members: dict) -> str:
+def generate_summary(transcript: str,meeting_datetime: str,team_members: list[dict]) -> str:
     """
     Generate meeting summary using OpenRouter GPT-OSS-120B.
     """
 
-    from openai import OpenAI
-
-    client = OpenAI(
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        base_url="https://openrouter.ai/api/v1"
-    )
+    client = openai_client()
 
     prompt = f"""
 You are an expert project manager and meeting analyst.
@@ -285,7 +283,13 @@ user_dependency = Annotated[dict,Depends(get_current_user)]
 UPLOAD_DIR = "uploads"
 
 @router.post("/create")
-def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(...),audio_file:UploadFile = File(...)):
+def create_meeting(
+    user: user_dependency,
+    db: db_dependency,
+    title: Annotated[str, Form()],
+    audio_file: Annotated[UploadFile, File()],
+    use_ai: Annotated[bool, Form()] = False,
+):
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail = "user not authenticated")
     if user["role"] != "coordinator":
@@ -300,6 +304,17 @@ def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(...),a
     else:
         user_query = user_query.filter(Users.is_demo == False)
 
+    if use_ai:
+        if is_demo:
+            raise HTTPException(status_code=403, detail="Live AI processing is unavailable in demo sessions")
+        try:
+            whisper_module()
+            # Check the SDK and credentials before writing or transcribing the upload.
+            with openai_client():
+                pass
+        except AIUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     file_path = os.path.join(
         UPLOAD_DIR,
@@ -309,11 +324,24 @@ def create_meeting(user:user_dependency,db: db_dependency,title: str=Form(...),a
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(audio_file.file, buffer)
 
-    # transcript = transcribe_audio(file_path)
-    transcript = example_transcript
+    transcript, summary_content = example_transcript, content
+    if use_ai:
+        team_members = [
+            {"id": user_id, "name": name}
+            for user_id, name in user_query.with_entities(Users.id, Users.name).all()
+        ]
+        db.rollback()  # Release the read transaction before inference and network I/O.
+        try:
+            transcript = transcribe_audio(file_path)
+            summary_content = generate_summary(transcript, datetime.now().isoformat(), team_members)
+        except AIUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            logger.exception("Live meeting processing failed")
+            raise HTTPException(status_code=502, detail="Live AI processing failed") from exc
     try:
-        data = json.loads(content)
-    except json.JSONDecodeError:
+        data = json.loads(summary_content)
+    except (json.JSONDecodeError, TypeError):
         raise HTTPException(
             status_code=500,
             detail="AI returned invalid JSON"
